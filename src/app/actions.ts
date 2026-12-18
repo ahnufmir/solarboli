@@ -21,6 +21,20 @@ export type ActionResult =
 const MIN_SUBMIT_MS = 3000;
 const GENERIC_ERROR_MESSAGE = "Something went wrong, please try again.";
 
+/** Logs the real Supabase failure (code, message, hint) without leaking row data or secrets. */
+function logSupabaseError(scope: string, error: { code?: string; message?: string; hint?: string | null; details?: string | null }) {
+  const code = error.code || "DB_ERROR";
+  const reasons: Record<string, string> = {
+    "42501": "RLS blocked the insert -> SUPABASE_SERVICE_ROLE_KEY is not the service_role / secret key (probably the anon/publishable key).",
+    "PGRST205": "Table not found -> run supabase/schema.sql in the Supabase SQL Editor.",
+    "42P01": "Table not found -> run supabase/schema.sql in the Supabase SQL Editor.",
+    "PGRST204": "Column mismatch -> the table in Supabase differs from supabase/schema.sql; re-run the schema.",
+    "PGRST301": "Invalid API key / JWT -> check SUPABASE_SERVICE_ROLE_KEY on Vercel.",
+  };
+  console.error(`[${scope}] Supabase insert failed: code=${code} message=${error.message ?? ""} hint=${error.hint ?? ""}`);
+  if (reasons[code]) console.error(`[${scope}] Likely cause: ${reasons[code]}`);
+}
+
 /**
  * Guarded by BOTH a build-time constant compiled in next.config.ts and runtime
  * checks so production builds (`npm run build` / Vercel) can never enable mock mode.
@@ -181,19 +195,11 @@ export async function submitBuyerRequest(
     });
 
     if (error) {
-      if (process.env.NODE_ENV !== "production") {
-        console.error("[submitBuyerRequest] Supabase insert failed:", error);
-      } else {
-        console.error("[submitBuyerRequest] Supabase insert failed:", error.code || "DB_ERROR");
-      }
+      logSupabaseError("submitBuyerRequest", error);
       return { ok: false, message: GENERIC_ERROR_MESSAGE };
     }
   } catch (err) {
-    if (process.env.NODE_ENV !== "production") {
-      console.error("[submitBuyerRequest] Unexpected error:", err);
-    } else {
-      console.error("[submitBuyerRequest] Unexpected server error");
-    }
+    console.error("[submitBuyerRequest] Unexpected error (network / wrong NEXT_PUBLIC_SUPABASE_URL / paused project?):", err instanceof Error ? err.message : err);
     return { ok: false, message: GENERIC_ERROR_MESSAGE };
   }
 
@@ -261,22 +267,11 @@ export async function submitInstallerApplication(
     });
 
     if (error) {
-      if (process.env.NODE_ENV !== "production") {
-        console.error("[submitInstallerApplication] Supabase insert failed:", error);
-      } else {
-        console.error(
-          "[submitInstallerApplication] Supabase insert failed:",
-          error.code || "DB_ERROR",
-        );
-      }
+      logSupabaseError("submitInstallerApplication", error);
       return { ok: false, message: GENERIC_ERROR_MESSAGE };
     }
   } catch (err) {
-    if (process.env.NODE_ENV !== "production") {
-      console.error("[submitInstallerApplication] Unexpected error:", err);
-    } else {
-      console.error("[submitInstallerApplication] Unexpected server error");
-    }
+    console.error("[submitInstallerApplication] Unexpected error (network / wrong NEXT_PUBLIC_SUPABASE_URL / paused project?):", err instanceof Error ? err.message : err);
     return { ok: false, message: GENERIC_ERROR_MESSAGE };
   }
 

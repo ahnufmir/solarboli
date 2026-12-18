@@ -36,10 +36,31 @@ export function getSupabaseServerClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim();
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
 
+  warnIfNotServiceKey(serviceKey);
+
   return createClient(url, serviceKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
     },
   });
+}
+
+/** Most common misconfiguration: pasting the anon/publishable key instead of the service_role/secret key. */
+function warnIfNotServiceKey(key: string) {
+  if (key.startsWith("sb_publishable_")) {
+    console.error("[supabase/server] SUPABASE_SERVICE_ROLE_KEY is a publishable key. Use the secret key (sb_secret_...) or legacy service_role key.");
+    return;
+  }
+  const parts = key.split(".");
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+      if (payload?.role && payload.role !== "service_role") {
+        console.error(`[supabase/server] SUPABASE_SERVICE_ROLE_KEY has role "${payload.role}", expected "service_role". Inserts will be blocked by RLS.`);
+      }
+    } catch {
+      /* not a JWT, ignore */
+    }
+  }
 }
